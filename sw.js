@@ -1,6 +1,5 @@
-// Workout App - offline app-shell service worker
-var CACHE_NAME = 'workout-app-v1';
-var PRECACHE_URLS = [
+var CACHE_NAME = 'workout-app-v2';
+var PRECACHE = [
   './',
   './index.html',
   './manifest.json',
@@ -13,15 +12,15 @@ self.addEventListener('install', function(event){
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache){
-      return cache.addAll(PRECACHE_URLS);
+      return cache.addAll(PRECACHE);
     })
   );
 });
 
 self.addEventListener('activate', function(event){
   event.waitUntil(
-    caches.keys().then(function(keys){
-      return Promise.all(keys.filter(function(k){ return k !== CACHE_NAME; }).map(function(k){ return caches.delete(k); }));
+    caches.keys().then(function(names){
+      return Promise.all(names.filter(function(n){ return n!==CACHE_NAME; }).map(function(n){ return caches.delete(n); }));
     }).then(function(){ return self.clients.claim(); })
   );
 });
@@ -29,32 +28,26 @@ self.addEventListener('activate', function(event){
 self.addEventListener('fetch', function(event){
   var req = event.request;
   if(req.method !== 'GET') return;
-
-  // Only handle our own origin's app-shell files; let cross-origin (fonts) just go to network.
   var url = new URL(req.url);
-  if(url.origin !== self.location.origin){
-    return;
-  }
+  if(url.origin !== self.location.origin) return;
 
   if(req.mode === 'navigate'){
-    // Network-first for the page itself, so updates are picked up when online,
-    // falling back to the cached shell when offline.
     event.respondWith(
       fetch(req).then(function(res){
         var copy = res.clone();
-        caches.open(CACHE_NAME).then(function(cache){ cache.put('./index.html', copy); });
+        caches.open(CACHE_NAME).then(function(cache){ cache.put(req, copy); });
         return res;
       }).catch(function(){
-        return caches.match('./index.html');
+        return caches.match(req).then(function(cached){ return cached || caches.match('./index.html'); });
       })
     );
     return;
   }
 
-  // Cache-first for other same-origin static assets (manifest, icons).
   event.respondWith(
     caches.match(req).then(function(cached){
-      return cached || fetch(req).then(function(res){
+      if(cached) return cached;
+      return fetch(req).then(function(res){
         var copy = res.clone();
         caches.open(CACHE_NAME).then(function(cache){ cache.put(req, copy); });
         return res;

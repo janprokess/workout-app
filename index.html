@@ -3,8 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Workout App</title>
-<meta name="description" content="Osobni appka na trenink - knihovna cviku, kruhaky a AMRAP/EMOM/stopky timer.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#141414">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,11 +10,17 @@
 <meta name="apple-mobile-web-app-title" content="Workout App">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
+<title>Workout App</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-  [hidden]:not([hidden=until-found i]){ display:none !important; }
+  :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  html{scroll-padding-top:env(safe-area-inset-top,0px)}
+  body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}
+  img{max-width:100%}
+  [hidden]:not([hidden=until-found i]){display:none!important}
+
   :root{
     color-scheme: dark;
     --bg: #141414;
@@ -345,11 +349,19 @@
     font-family:var(--font-display);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;
     color:var(--text-faint);
   }
+  .table-header .col-handle{width:22px;flex:0 0 auto;}
   .table-header .col-ex{flex:1;}
   .table-header .col-num{width:64px;text-align:center;}
   .table-header .col-spacer{width:26px;}
-  .table-row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);}
+  .table-row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);background:var(--bg);}
   .table-row:last-of-type{border-bottom:none;}
+  .table-row.dragging{opacity:.55;background:var(--surface-2);border-radius:9px;}
+  .drag-handle{
+    flex:0 0 auto;width:22px;text-align:center;
+    color:var(--text-faint);font-size:1.05rem;line-height:1;
+    cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  }
+  .drag-handle:active{cursor:grabbing;color:var(--text-dim);}
   .table-row input.row-ex{
     flex:1;min-width:0;
     background:var(--surface-2);border:1px solid var(--border);border-radius:9px;
@@ -425,7 +437,7 @@
     line-height:1;
     margin:6px 0;
   }
-  .run-next{font-size:.86rem;color:var(--text-faint);}
+  .run-next{font-size:.86rem;color:var(--text-faint);max-width:92vw;}
   .run-next b{color:var(--text-dim);font-weight:600;}
   .run-counter-row{
     display:flex;align-items:center;gap:14px;margin-top:8px;
@@ -449,6 +461,7 @@
 </style>
 </head>
 <body>
+
 <div class="app" id="app">
   <div class="topbar">
     <div class="topbar-main">
@@ -467,9 +480,9 @@
       <span class="glyph">&#9673;</span>
       <span class="label">Knihovna</span>
     </button>
-    <button class="tab-btn" data-tab="circuits">
-      <span class="glyph">&#9635;</span>
-      <span class="label">Kruháče</span>
+    <button class="tab-btn" data-tab="history">
+      <span class="glyph">&#8635;</span>
+      <span class="label">Historie</span>
     </button>
   </nav>
 </div>
@@ -550,31 +563,7 @@
       }
     ];
 
-    var circuits = [
-      {
-        id:uid(), name:'Push kruháč', rounds:4,
-        restBetweenExercises:20, restBetweenRounds:90,
-        items:[
-          {name:'Kliky', workSec:40},
-          {name:'Shoulder press s jednoručkami', workSec:40},
-          {name:'Thruster s kettlebell', workSec:40},
-          {name:'Plank', workSec:40}
-        ]
-      },
-      {
-        id:uid(), name:'Full-body chipper', rounds:1,
-        restBetweenExercises:15, restBetweenRounds:60,
-        items:[
-          {name:'Kettlebell swings', workSec:60},
-          {name:'Goblet squat', workSec:60},
-          {name:'Shyby', workSec:45},
-          {name:'Výpady vzad', workSec:60},
-          {name:'Burpees', workSec:45}
-        ]
-      }
-    ];
-
-    return {types:[typePush, typePull, typeKb, typeChipper], workouts:workouts, circuits:circuits};
+    return {types:[typePush, typePull, typeKb, typeChipper], workouts:workouts, history:[]};
   }
 
   function migrateLegacy(){
@@ -582,21 +571,10 @@
       var raw = localStorage.getItem(LEGACY_KEY);
       if(!raw) return null;
       var old = JSON.parse(raw);
-      if(!old || !Array.isArray(old.exercises) || !Array.isArray(old.circuits)) return null;
-      var exById = {};
-      old.exercises.forEach(function(e){ exById[e.id] = e.name; });
-      var circuits = old.circuits.map(function(c){
-        return {
-          id:c.id, name:c.name, rounds:c.rounds,
-          restBetweenExercises:c.restBetweenExercises, restBetweenRounds:c.restBetweenRounds,
-          items:(c.items||[]).map(function(it){
-            return {name: exById[it.exerciseId] || '(smazaný cvik)', workSec: it.workSec};
-          })
-        };
-      });
-      var fresh = defaultState();
-      fresh.circuits = circuits.length ? circuits : fresh.circuits;
-      return fresh;
+      if(!old || !Array.isArray(old.exercises)) return null;
+      // Legacy (pre-v2) format only ever held circuit timer plans, which this
+      // version no longer supports — fall back to the normal default library.
+      return defaultState();
     }catch(e){ return null; }
   }
 
@@ -604,11 +582,12 @@
     if(d && Array.isArray(d.workouts)){
       d.workouts.forEach(function(w){ if(!Array.isArray(w.skills)) w.skills = []; });
     }
+    if(d && !Array.isArray(d.history)) d.history = [];
     return d;
   }
 
   function isValidStateShape(d){
-    return !!(d && Array.isArray(d.types) && Array.isArray(d.workouts) && Array.isArray(d.circuits));
+    return !!(d && Array.isArray(d.types) && Array.isArray(d.workouts));
   }
 
   function loadState(){
@@ -647,13 +626,35 @@
     });
   }
 
+  function isEmptyish(v){
+    if(v==null) return true;
+    var s = String(v).trim();
+    if(s==='') return true;
+    if(/^[-,.‐-―]+$/.test(s)) return true;
+    return false;
+  }
+
+  function exerciseLabel(r){
+    var hasW = !isEmptyish(r.weight);
+    var hasR = !isEmptyish(r.reps);
+    var name = esc(r.exercise);
+    if(hasW && hasR) return name + ' ('+esc(r.weight)+' &times; '+esc(r.reps)+')';
+    if(hasR) return name + ' ('+esc(r.reps)+')';
+    if(hasW) return name + ' ('+esc(r.weight)+')';
+    return name;
+  }
+
+  function fmtDurationMin(sec){
+    var m = Math.round(sec/60);
+    return m<1 ? '<1 min' : (m+' min');
+  }
+
   function refreshKnownExercises(){
     var set = {};
     state.workouts.forEach(function(w){
       w.rows.forEach(function(r){ if(r.exercise) set[r.exercise]=1; });
       (w.skills||[]).forEach(function(s){ if(s.name) set[s.name]=1; });
     });
-    state.circuits.forEach(function(c){ c.items.forEach(function(it){ if(it.name) set[it.name]=1; }); });
     var dl = document.getElementById('knownExercises');
     dl.innerHTML = Object.keys(set).sort().map(function(n){ return '<option value="'+esc(n)+'">'; }).join('');
   }
@@ -692,7 +693,7 @@
     titleEditBtn.hidden = true;
     titleEditBtn.onclick = null;
     if(activeTab==='library') renderLibrary();
-    else renderCircuits();
+    else renderHistory();
   }
 
   // ---------------- library: types ----------------
@@ -732,13 +733,11 @@
       });
     }
     html += '<button class="fab" id="addTypeBtn" type="button" aria-label="Přidat druh">+</button>';
-    html += '<button type="button" class="btn btn-ghost btn-sm" id="backupBtn" style="align-self:center;">Zálohovat / přenést data</button>';
     elContent.innerHTML = html;
 
     document.querySelectorAll('[data-type]').forEach(function(c){
       c.addEventListener('click', function(){ libTypeId=c.dataset.type; libView='workouts'; render(); });
     });
-    document.getElementById('backupBtn').addEventListener('click', openBackupSheet);
     document.getElementById('addTypeBtn').addEventListener('click', openTypeSheet.bind(null,null));
   }
 
@@ -778,76 +777,6 @@
         }
       });
     }
-  }
-
-  // ---------------- backup / transfer data ----------------
-
-  function openBackupSheet(){
-    var json = JSON.stringify(state, null, 2);
-    var html = '<div class="sheet-handle"></div>' +
-      '<h2 class="sheet-title">Zálohovat / přenést data</h2>' +
-      '<div class="field">' +
-        '<label>Export &ndash; zkopíruj a ulož si to (třeba do Poznámek nebo pošli sám sobě)</label>' +
-        '<textarea id="exportArea" rows="6" readonly></textarea>' +
-      '</div>' +
-      '<div class="btn-row"><button type="button" class="btn" id="copyExportBtn">Kopírovat</button></div>' +
-      '<div class="field" style="margin-top:10px;">' +
-        '<label>Import &ndash; sem vlož zkopírovaný text z jiného zařízení</label>' +
-        '<textarea id="importArea" rows="6" placeholder="vlož sem zkopírovaná data"></textarea>' +
-      '</div>' +
-      '<p class="hint hint-alert" id="importErr" style="color:var(--danger-strong);display:none;">Nepodařilo se to přečíst &ndash; zkontroluj, že je vložený celý text.</p>' +
-      '<div class="btn-row">' +
-        '<button type="button" class="btn btn-ghost" id="backupCloseBtn">Zavřít</button>' +
-        '<button type="button" class="btn btn-danger" id="importBtn">Importovat (přepíše data tady)</button>' +
-      '</div>';
-    openSheet(html);
-    var exportArea = document.getElementById('exportArea');
-    exportArea.value = json;
-    document.getElementById('backupCloseBtn').addEventListener('click', closeSheet);
-    document.getElementById('copyExportBtn').addEventListener('click', function(){
-      var btn = this;
-      exportArea.focus();
-      exportArea.select();
-      exportArea.setSelectionRange(0, 999999);
-      var ok = false;
-      try{
-        if(navigator.clipboard && navigator.clipboard.writeText){
-          navigator.clipboard.writeText(exportArea.value);
-          ok = true;
-        } else {
-          ok = document.execCommand('copy');
-        }
-      }catch(e){}
-      btn.textContent = ok ? 'Zkopírováno!' : 'Zkopíruj ručně (Cmd/Ctrl+C)';
-      setTimeout(function(){ btn.textContent = 'Kopírovat'; }, 2500);
-    });
-    document.getElementById('importBtn').addEventListener('click', function(){
-      var btn = this;
-      var errEl = document.getElementById('importErr');
-      errEl.style.display = 'none';
-      if(btn.dataset.armed==='1'){
-        var raw = document.getElementById('importArea').value.trim();
-        if(!raw) return;
-        try{
-          var parsed = JSON.parse(raw);
-          if(!parsed || !Array.isArray(parsed.types) || !Array.isArray(parsed.workouts) || !Array.isArray(parsed.circuits)){
-            throw new Error('bad shape');
-          }
-          state = normalizeState(parsed);
-          saveState();
-          closeSheet();
-          libView='types'; libTypeId=null; libWorkoutId=null;
-          render();
-        }catch(e){
-          errEl.style.display = 'block';
-          btn.dataset.armed=''; btn.textContent='Importovat (přepíše data tady)';
-        }
-      } else {
-        btn.dataset.armed='1';
-        btn.textContent='Opravdu přepsat? Klikni znovu';
-        setTimeout(function(){ btn.dataset.armed=''; btn.textContent='Importovat (přepíše data tady)'; }, 4000);
-      }
-    });
   }
 
   // ---------------- library: workouts within a type ----------------
@@ -1020,7 +949,7 @@
         '</div>' +
       '</div>' +
       '<div>' +
-        '<div class="table-header"><span class="col-ex">Cvik</span><span class="col-num">Váha (kg)</span><span class="col-num">Opak.</span><span class="col-spacer"></span></div>' +
+        '<div class="table-header"><span class="col-handle"></span><span class="col-ex">Cvik</span><span class="col-num">Váha (kg)</span><span class="col-num">Opak.</span><span class="col-spacer"></span></div>' +
         '<div id="tableRows"></div>' +
         '<button type="button" class="add-row-btn" id="addRowBtn">+ Přidat cvik</button>' +
       '</div>' +
@@ -1045,10 +974,64 @@
       });
     });
 
+    // ---- drag-to-reorder for exercise rows ----
+    function enableRowDrag(rowsEl, onReorder){
+      rowsEl.querySelectorAll('[data-handle]').forEach(function(handle){
+        handle.addEventListener('pointerdown', function(ev){
+          ev.preventDefault();
+          var dragEl = handle.closest('.table-row');
+          if(!dragEl) return;
+          var startY = ev.clientY;
+          var rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+          dragEl.classList.add('dragging');
+          dragEl.style.position = 'relative';
+          dragEl.style.zIndex = '10';
+
+          function onMove(ev2){
+            var dy = ev2.clientY - startY;
+            dragEl.style.transform = 'translateY('+dy+'px)';
+            var dragRect = dragEl.getBoundingClientRect();
+            var dragMid = dragRect.top + dragRect.height/2;
+            rows.forEach(function(r){
+              if(r===dragEl) return;
+              var rr = r.getBoundingClientRect();
+              var rMid = rr.top + rr.height/2;
+              if(dragEl.nextElementSibling===r && dragMid > rMid){
+                rowsEl.insertBefore(r, dragEl);
+                rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+                dragEl.style.transform = 'translateY(0px)';
+                startY = ev2.clientY;
+              } else if(r.nextElementSibling===dragEl && dragMid < rMid){
+                rowsEl.insertBefore(dragEl, r);
+                rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+                dragEl.style.transform = 'translateY(0px)';
+                startY = ev2.clientY;
+              }
+            });
+          }
+          function onUp(){
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onUp);
+            dragEl.style.transform = '';
+            dragEl.style.position = '';
+            dragEl.style.zIndex = '';
+            dragEl.classList.remove('dragging');
+            var newIds = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row')).map(function(r){ return r.dataset.row; });
+            onReorder(newIds);
+          }
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          document.addEventListener('pointercancel', onUp);
+        });
+      });
+    }
+
     function renderRows(){
       var rowsEl = document.getElementById('tableRows');
       rowsEl.innerHTML = w.rows.map(function(r){
         return '<div class="table-row" data-row="'+r.id+'">' +
+          '<span class="drag-handle" data-handle="'+r.id+'" aria-label="Přesunout cvik">&#9776;</span>' +
           '<input class="row-ex" type="text" list="knownExercises" placeholder="název cviku" value="'+esc(r.exercise)+'" data-field="exercise">' +
           '<input class="row-num" type="text" inputmode="decimal" placeholder="kg" value="'+esc(r.weight)+'" data-field="weight">' +
           '<input class="row-num" type="text" placeholder="opak." value="'+esc(r.reps)+'" data-field="reps">' +
@@ -1069,6 +1052,13 @@
           renderRows();
           elCount.textContent = czCount(w.rows.length, 'cvik', 'cviky', 'cviků');
         });
+      });
+      enableRowDrag(rowsEl, function(newIds){
+        var byId = {};
+        w.rows.forEach(function(r){ byId[r.id] = r; });
+        var reordered = newIds.map(function(id){ return byId[id]; }).filter(Boolean);
+        if(reordered.length === w.rows.length) w.rows = reordered;
+        saveState();
       });
     }
     renderRows();
@@ -1168,196 +1158,75 @@
     });
   }
 
-  // ---------------- circuits (timer plans) ----------------
+  // ---------------- history ----------------
 
-  function estimateSeconds(c){
-    var perRound = 0;
-    c.items.forEach(function(it, idx){
-      perRound += (it.workSec||0);
-      if(idx < c.items.length-1) perRound += (c.restBetweenExercises||0);
-    });
-    var total = perRound * c.rounds + (c.restBetweenRounds||0) * Math.max(0, c.rounds-1) + PREP_SECONDS;
-    return total;
-  }
-  function fmtMin(sec){
-    var m = Math.round(sec/60);
-    return m < 1 ? '<1 min' : ('~'+m+' min');
+  function formatKindLabel(kind){
+    return kind==='amrap'?'AMRAP':kind==='emom'?'EMOM':kind==='stopwatch'?'Stopky':'';
   }
 
-  function renderCircuits(){
+  function fmtHistoryDate(iso){
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return '';
+    var days=['Ne','Po','Út','St','Čt','Pá','So'];
+    function p2(n){ return (n<10?'0':'')+n; }
+    return days[d.getDay()]+' '+p2(d.getDate())+'.'+p2(d.getMonth()+1)+'. '+p2(d.getHours())+':'+p2(d.getMinutes());
+  }
+
+  function logHistoryEntry(entry){
+    state.history.unshift(entry);
+    if(state.history.length>300) state.history.length = 300;
+    saveState();
+  }
+
+  function renderHistory(){
     backBtn.hidden = true;
     elEyebrow.textContent = 'Workout App';
-    elTitle.textContent = 'Kruháče';
-    elCount.textContent = czCount(state.circuits.length, 'plán', 'plány', 'plánů');
+    elTitle.textContent = 'Historie';
+    elCount.textContent = czCount(state.history.length, 'záznam', 'záznamy', 'záznamů');
 
     var html = '';
-    if(state.circuits.length===0){
-      html += '<p class="empty-note">Zatím žádný kruháč. Poskládej si první z cviků.</p>';
+    if(state.history.length===0){
+      html += '<p class="empty-note">Zatím žádný dokončený trénink. Jakmile doběhneš AMRAP, EMOM nebo stopky, objeví se tu.</p>';
     } else {
-      state.circuits.forEach(function(c){
-        var names = c.items.map(function(it){ return esc(it.name); }).join(' &middot; ');
-        html += '<div class="card">' +
+      state.history.forEach(function(h){
+        html += '<div class="card" data-hist="'+h.id+'">' +
           '<div class="list-card-head">' +
             '<div>' +
-              '<div class="list-card-name">'+esc(c.name)+'</div>' +
-              '<div class="list-card-stats">'+c.rounds+'&times; kolo &middot; '+czCount(c.items.length,'cvik','cviky','cviků')+' &middot; '+fmtMin(estimateSeconds(c))+'</div>' +
+              '<div class="list-card-name">'+esc(h.workoutName)+'</div>' +
+              '<div class="list-card-stats">'+(h.typeName?esc(h.typeName)+' &middot; ':'')+formatKindLabel(h.kind)+(h.durationLabel?(' &middot; '+esc(h.durationLabel)):'')+'</div>' +
             '</div>' +
+            '<button type="button" class="icon-btn danger" data-remove-hist="'+h.id+'" aria-label="Smazat záznam">&times;</button>' +
           '</div>' +
-          '<div class="list-card-sub">'+names+'</div>' +
-          '<div class="list-card-actions">' +
-            '<button class="btn btn-primary" data-run="'+c.id+'">Spustit</button>' +
-            '<button class="btn btn-ghost btn-sm" data-edit="'+c.id+'">Upravit</button>' +
-          '</div>' +
+          '<div class="list-card-sub">'+fmtHistoryDate(h.date)+'</div>' +
         '</div>';
       });
     }
-    html += '<button class="fab" id="addCircuitBtn" type="button" aria-label="Nový kruháč">+</button>';
+    if(state.history.length){
+      html += '<button type="button" class="btn btn-ghost btn-sm" id="clearHistoryBtn" style="align-self:center;">Vymazat historii</button>';
+    }
     elContent.innerHTML = html;
 
-    document.querySelectorAll('[data-run]').forEach(function(b){
-      b.addEventListener('click', function(){ startRun(b.dataset.run); });
-    });
-    document.querySelectorAll('[data-edit]').forEach(function(b){
-      b.addEventListener('click', function(){ openCircuitSheet(b.dataset.edit); });
-    });
-    var addBtn = document.getElementById('addCircuitBtn');
-    if(addBtn) addBtn.addEventListener('click', function(){ openCircuitSheet(null); });
-  }
-
-  function openCircuitSheet(cId){
-    var c = cId ? state.circuits.filter(function(x){return x.id===cId;})[0] : null;
-    var draft = c ? JSON.parse(JSON.stringify(c)) : {
-      id:uid(), name:'', rounds:3, restBetweenExercises:20, restBetweenRounds:60, items:[]
-    };
-
-    function itemsHtml(){
-      if(draft.items.length===0) return '<p class="hint">Zatím žádné cviky &ndash; přidej je níž.</p>';
-      return draft.items.map(function(it, idx){
-        return '<div class="selected-item" data-idx="'+idx+'">' +
-          '<span class="ex-name">'+esc(it.name)+'</span>' +
-          '<input type="number" min="5" step="5" value="'+it.workSec+'" data-role="worksec" data-idx="'+idx+'"> s' +
-          '<button type="button" class="icon-btn" data-move="up" data-idx="'+idx+'">&uarr;</button>' +
-          '<button type="button" class="icon-btn" data-move="down" data-idx="'+idx+'">&darr;</button>' +
-          '<button type="button" class="icon-btn danger" data-remove="'+idx+'">&times;</button>' +
-        '</div>';
-      }).join('');
-    }
-
-    var html = '<div class="sheet-handle"></div>' +
-      '<h2 class="sheet-title">'+(c?'Upravit kruháč':'Nový kruháč')+'</h2>' +
-      '<form id="circuitForm">' +
-        '<div class="field"><label for="cName">Název</label>' +
-          '<input type="text" id="cName" required value="'+esc(draft.name)+'" placeholder="např. Pull kruháč"></div>' +
-        '<div class="field-row">' +
-          '<div class="field"><label for="cRounds">Počet kol</label><input type="number" id="cRounds" min="1" value="'+draft.rounds+'"></div>' +
-          '<div class="field"><label for="cRestEx">Odpočinek mezi cviky (s)</label><input type="number" id="cRestEx" min="0" step="5" value="'+draft.restBetweenExercises+'"></div>' +
-        '</div>' +
-        '<div class="field"><label for="cRestRound">Odpočinek mezi koly (s)</label><input type="number" id="cRestRound" min="0" step="5" value="'+draft.restBetweenRounds+'"></div>' +
-        '<div class="section-label">Cviky v kruháči</div>' +
-        '<div id="selectedItems">'+itemsHtml()+'</div>' +
-        '<div class="picker-row">' +
-          '<div class="field"><label for="cNewEx">Přidat cvik</label><input type="text" id="cNewEx" list="knownExercises" placeholder="název cviku"></div>' +
-          '<button type="button" class="btn btn-sm" id="cAddExBtn">Přidat</button>' +
-        '</div>' +
-        '<div class="btn-row">' +
-          (c ? '<button type="button" class="btn btn-danger" id="cDeleteBtn">Smazat</button>' : '') +
-          '<button type="button" class="btn btn-ghost" id="cCancelBtn">Zrušit</button>' +
-          '<button type="submit" class="btn btn-primary">Uložit</button>' +
-        '</div>' +
-      '</form>';
-    openSheet(html);
-
-    function refreshItems(){
-      document.getElementById('selectedItems').innerHTML = itemsHtml();
-      bindItemEvents();
-    }
-    function bindItemEvents(){
-      document.querySelectorAll('[data-role="worksec"]').forEach(function(inp){
-        inp.addEventListener('change', function(){
-          var i = +inp.dataset.idx;
-          draft.items[i].workSec = Math.max(5, +inp.value||30);
-        });
+    document.querySelectorAll('[data-remove-hist]').forEach(function(b){
+      b.addEventListener('click', function(ev){
+        ev.stopPropagation();
+        state.history = state.history.filter(function(h){ return h.id!==b.dataset.removeHist; });
+        saveState();
+        renderHistory();
       });
-      document.querySelectorAll('[data-move]').forEach(function(btn){
-        btn.addEventListener('click', function(){
-          var i = +btn.dataset.idx;
-          var dir = btn.dataset.move==='up' ? -1 : 1;
-          var j = i+dir;
-          if(j<0 || j>=draft.items.length) return;
-          var tmp = draft.items[i]; draft.items[i]=draft.items[j]; draft.items[j]=tmp;
-          refreshItems();
-        });
-      });
-      document.querySelectorAll('[data-remove]').forEach(function(btn){
-        btn.addEventListener('click', function(){
-          draft.items.splice(+btn.dataset.remove, 1);
-          refreshItems();
-        });
-      });
-    }
-    bindItemEvents();
-
-    function addItemFromField(){
-      var field = document.getElementById('cNewEx');
-      var name = field.value.trim();
-      if(!name) return;
-      draft.items.push({name:name, workSec:40});
-      field.value='';
-      refreshItems();
-      field.focus();
-    }
-    document.getElementById('cAddExBtn').addEventListener('click', addItemFromField);
-    document.getElementById('cNewEx').addEventListener('keydown', function(ev){
-      if(ev.key==='Enter'){ ev.preventDefault(); addItemFromField(); }
     });
-
-    document.getElementById('cCancelBtn').addEventListener('click', closeSheet);
-    document.getElementById('circuitForm').addEventListener('submit', function(ev){
-      ev.preventDefault();
-      draft.name = document.getElementById('cName').value.trim() || 'Kruháč';
-      draft.rounds = Math.max(1, +document.getElementById('cRounds').value || 1);
-      draft.restBetweenExercises = Math.max(0, +document.getElementById('cRestEx').value || 0);
-      draft.restBetweenRounds = Math.max(0, +document.getElementById('cRestRound').value || 0);
-      if(draft.items.length===0){
-        alertInline('Přidej aspoň jeden cvik.');
-        return;
-      }
-      if(c){
-        var i = state.circuits.findIndex(function(x){return x.id===c.id;});
-        state.circuits[i] = draft;
-      } else {
-        state.circuits.push(draft);
-      }
-      saveState();
-      closeSheet();
-      renderCircuits();
-    });
-    var delBtn = document.getElementById('cDeleteBtn');
-    if(delBtn){
-      delBtn.addEventListener('click', function(){
-        if(delBtn.dataset.armed==='1'){
-          state.circuits = state.circuits.filter(function(x){ return x.id!==c.id; });
+    var clearBtn = document.getElementById('clearHistoryBtn');
+    if(clearBtn){
+      clearBtn.addEventListener('click', function(){
+        if(clearBtn.dataset.armed==='1'){
+          state.history = [];
           saveState();
-          closeSheet();
-          renderCircuits();
+          renderHistory();
         } else {
-          delBtn.dataset.armed='1';
-          delBtn.textContent='Opravdu smazat?';
+          clearBtn.dataset.armed='1';
+          clearBtn.textContent='Opravdu smazat historii?';
         }
       });
     }
-  }
-
-  function alertInline(msg){
-    var form = document.querySelector('.sheet form');
-    if(!form) return;
-    var existing = form.querySelector('.hint-alert');
-    if(existing) existing.remove();
-    var p = document.createElement('p');
-    p.className = 'hint hint-alert';
-    p.style.color = 'var(--danger-strong)';
-    p.textContent = msg;
-    form.insertBefore(p, form.firstChild);
   }
 
   // ---------------- sheet plumbing ----------------
@@ -1426,61 +1295,25 @@
   function cueRest(){ beep(440,0.18,0.25,'sine'); }
   function cueDone(){ beep(523,0.15,0.3,'sine'); setTimeout(function(){beep(659,0.15,0.3,'sine');},140); setTimeout(function(){beep(784,0.28,0.3,'sine');},280); }
 
-  function buildSequence(c){
-    var seq = [{phase:'prep', label:'Připrav se', duration:PREP_SECONDS, round:1}];
-    for(var r=1; r<=c.rounds; r++){
-      c.items.forEach(function(it, idx){
-        seq.push({phase:'work', label: it.name, duration: it.workSec||30, round:r, idx:idx});
-        if(idx < c.items.length-1){
-          seq.push({phase:'rest', label:'Odpočinek', duration: c.restBetweenExercises||0, round:r, nextLabel: c.items[idx+1].name});
-        }
-      });
-      if(r < c.rounds){
-        seq.push({phase:'roundrest', label:'Odpočinek mezi koly', duration: c.restBetweenRounds||0, round:r, nextLabel: c.items[0].name});
-      }
-    }
-    seq.push({phase:'done', label:'Hotovo', duration:0, round:c.rounds});
-    return seq.filter(function(s){ return s.duration>0 || s.phase==='done'; });
-  }
-
   function buildAmrapSequence(w, fmt){
-    var exList = w.rows.map(function(r){return r.exercise;}).filter(Boolean);
-    var seq = [{phase:'prep', label:'Připrav se', duration:PREP_SECONDS, exList:exList}];
-    seq.push({phase:'amrap', label:w.name, duration:(fmt.minutes||20)*60, exList:exList});
+    var exRows = w.rows.filter(function(r){ return r.exercise; });
+    var seq = [{phase:'prep', label:'Připrav se', duration:PREP_SECONDS, exRows:exRows}];
+    seq.push({phase:'amrap', label:w.name, duration:(fmt.minutes||20)*60, exRows:exRows});
     seq.push({phase:'done', label:'Hotovo', duration:0});
     return seq;
   }
 
   function buildEmomSequence(w, fmt){
-    var exList = w.rows.map(function(r){return r.exercise;}).filter(Boolean);
+    var exRows = w.rows.filter(function(r){ return r.exercise; });
     var totalSec = (fmt.minutes||20)*60;
     var interval = fmt.intervalSec||60;
     var count = Math.max(1, Math.round(totalSec/interval));
-    var seq = [{phase:'prep', label:'Připrav se', duration:PREP_SECONDS, exList:exList}];
+    var seq = [{phase:'prep', label:'Připrav se', duration:PREP_SECONDS, exRows:exRows}];
     for(var i=1;i<=count;i++){
-      seq.push({phase:'emom', label:w.name, duration:interval, round:i, exList:exList});
+      seq.push({phase:'emom', label:w.name, duration:interval, round:i, exRows:exRows});
     }
     seq.push({phase:'done', label:'Hotovo', duration:0});
     return seq;
-  }
-
-  function startRun(circuitId){
-    var c = state.circuits.filter(function(x){return x.id===circuitId;})[0];
-    if(!c || c.items.length===0) return;
-    ensureAudio();
-    var seq = buildSequence(c);
-    run = {
-      kind:'circuit', circuit: c, sequence: seq, index: 0,
-      segStart: Date.now(), pausedTotal: 0, pauseStart: null,
-      isPaused:false, lastSecond:null, wakeLock:null
-    };
-    runOverlay.hidden = false;
-    runSkipBtn.hidden = false;
-    runCounterRow.hidden = true;
-    requestWakeLock();
-    renderRunSegment();
-    if(run.timerId) clearInterval(run.timerId);
-    run.timerId = setInterval(tickRun, 100);
   }
 
   function startFormatRun(kind, w, fmt){
@@ -1491,7 +1324,7 @@
     run = {
       kind:kind, workout:w, format:fmt, totalRounds:totalRounds, sequence: seq, index: 0,
       segStart: Date.now(), pausedTotal: 0, pauseStart: null,
-      isPaused:false, lastSecond:null, wakeLock:null, laps:0
+      isPaused:false, lastSecond:null, wakeLock:null, laps:0, logged:false
     };
     runOverlay.hidden = false;
     runSkipBtn.hidden = (kind==='amrap');
@@ -1507,7 +1340,7 @@
     run = {
       kind:'stopwatch', workout:w,
       segStart: Date.now(), pausedTotal: 0, pauseStart: null,
-      isPaused:false, wakeLock:null
+      isPaused:false, wakeLock:null, logged:false
     };
     runOverlay.hidden = false;
     runSkipBtn.hidden = true;
@@ -1524,7 +1357,8 @@
     runPhaseLabel.className = 'run-phase-label work';
     runExercise.textContent = run.workout ? run.workout.name : '';
     runRound.textContent = '';
-    runNext.innerHTML = '';
+    var rows = (run.workout && run.workout.rows) ? run.workout.rows.filter(function(r){ return r.exercise; }) : [];
+    runNext.innerHTML = rows.length ? ('Cviky: <b>'+rows.map(exerciseLabel).join(' &middot; ')+'</b>') : '';
     runProgressBar.parentElement.style.display = 'none';
     runTimer.textContent = '00:00';
   }
@@ -1549,25 +1383,13 @@
 
     if(seg.phase==='done'){
       runRound.textContent = 'Hotovo';
-    } else if(run.kind==='circuit'){
-      runRound.textContent = 'Kolo ' + seg.round + '/' + run.circuit.rounds;
     } else if(run.kind==='emom'){
       runRound.textContent = seg.round ? ('Minuta ' + seg.round + '/' + run.totalRounds) : ('Minuta 1/' + run.totalRounds);
     } else if(run.kind==='amrap'){
       runRound.textContent = 'AMRAP';
     }
 
-    if(run.kind==='circuit'){
-      if(isRestPhase){
-        runNext.innerHTML = seg.nextLabel ? ('Další: <b>'+esc(seg.nextLabel)+'</b>') : '';
-      } else if(seg.phase==='prep'){
-        runNext.innerHTML = run.circuit.items[0] ? ('Začínáme: <b>'+esc(run.circuit.items[0].name)+'</b>') : '';
-      } else {
-        runNext.innerHTML = '';
-      }
-    } else {
-      runNext.innerHTML = (seg.exList && seg.exList.length) ? ('Cviky: <b>'+seg.exList.map(esc).join(' &middot; ')+'</b>') : '';
-    }
+    runNext.innerHTML = (seg.exRows && seg.exRows.length) ? ('Cviky: <b>'+seg.exRows.map(exerciseLabel).join(' &middot; ')+'</b>') : '';
 
     run.lastSecond = null;
     if(seg.phase==='done'){
@@ -1576,6 +1398,18 @@
       runTimer.textContent = '00:00';
       runProgressBar.style.width = '100%';
       releaseWakeLock();
+      if(!run.logged && run.workout){
+        run.logged = true;
+        var t = getType(run.workout.typeId);
+        logHistoryEntry({
+          id: uid(),
+          date: new Date().toISOString(),
+          workoutName: run.workout.name,
+          typeName: t ? t.name : '',
+          kind: run.kind,
+          durationLabel: fmtDurationMin((run.format && run.format.minutes ? run.format.minutes*60 : 0))
+        });
+      }
     }
   }
 
@@ -1668,6 +1502,21 @@
   });
 
   function endRun(){
+    if(run && run.kind==='stopwatch' && run.workout && !run.logged){
+      run.logged = true;
+      var elapsedSw = Math.max(0, (Date.now() - run.segStart - run.pausedTotal)/1000);
+      if(elapsedSw >= 3){
+        var t = getType(run.workout.typeId);
+        logHistoryEntry({
+          id: uid(),
+          date: new Date().toISOString(),
+          workoutName: run.workout.name,
+          typeName: t ? t.name : '',
+          kind: 'stopwatch',
+          durationLabel: fmtTimeUp(elapsedSw)
+        });
+      }
+    }
     if(run && run.timerId) clearInterval(run.timerId);
     releaseWakeLock();
     run = null;
@@ -1708,6 +1557,31 @@
   runExercise.addEventListener('click', function(){
     if(run && run.kind!=='stopwatch' && currentSeg().phase==='done'){ closeRunAndReturn(); }
   });
+
+  // ---------------- swipe-back navigation ----------------
+
+  (function(){
+    var touchStartX=null, touchStartY=null, touchStartTime=0;
+    elContent.addEventListener('touchstart', function(ev){
+      if(ev.touches.length!==1){ touchStartX=null; return; }
+      touchStartX = ev.touches[0].clientX;
+      touchStartY = ev.touches[0].clientY;
+      touchStartTime = Date.now();
+    }, {passive:true});
+    elContent.addEventListener('touchend', function(ev){
+      if(touchStartX==null) return;
+      var t = ev.changedTouches[0];
+      var dx = t.clientX - touchStartX;
+      var dy = t.clientY - touchStartY;
+      var dt = Date.now() - touchStartTime;
+      touchStartX = null;
+      if(!sheetOverlay.hidden || !runOverlay.hidden) return;
+      if(activeTab!=='library' || libView==='types') return;
+      if(dx > 60 && Math.abs(dy) < 60 && dt < 700){
+        backBtn.click();
+      }
+    }, {passive:true});
+  })();
 
   // ---------------- add-to-homescreen tip ----------------
 
@@ -1758,13 +1632,12 @@
   maybeShowStorageWarning();
 })();
 </script>
-
 <script>
-  if('serviceWorker' in navigator){
-    window.addEventListener('load', function(){
+  window.addEventListener('load', function(){
+    if('serviceWorker' in navigator){
       navigator.serviceWorker.register('sw.js').catch(function(){});
-    });
-  }
+    }
+  });
 </script>
 </body>
 </html>
