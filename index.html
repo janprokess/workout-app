@@ -1799,43 +1799,5 @@
     }
   });
 </script>
-<div id="debugProbe" style="position:fixed;left:0;right:0;bottom:0;z-index:99999;background:rgba(255,0,0,.85);color:#fff;font:10px/1.4 monospace;padding:4px 6px;pointer-events:none;white-space:pre-wrap;"></div>
-<script>
-  (function(){
-    var box = document.getElementById('debugProbe');
-    function update(){
-      var appEl = document.getElementById('app');
-      var tabbarEl = document.querySelector('.tabbar');
-      var contentEl = document.getElementById('content');
-      var appRect = appEl.getBoundingClientRect();
-      var tabRect = tabbarEl.getBoundingClientRect();
-      var contentRect = contentEl.getBoundingClientRect();
-      var probe = document.createElement('div');
-      probe.style.cssText = 'position:absolute;left:-9999px;height:env(safe-area-inset-bottom,0px);width:1px;';
-      document.body.appendChild(probe);
-      var safeBottom = probe.getBoundingClientRect().height;
-      document.body.removeChild(probe);
-      var probeTop = document.createElement('div');
-      probeTop.style.cssText = 'position:absolute;left:-9999px;height:env(safe-area-inset-top,0px);width:1px;';
-      document.body.appendChild(probeTop);
-      var safeTop = probeTop.getBoundingClientRect().height;
-      document.body.removeChild(probeTop);
-      box.textContent =
-        'innerH:'+window.innerHeight+
-        ' docClientH:'+document.documentElement.clientHeight+
-        ' bodyClientH:'+document.body.clientHeight+
-        ' visVP:'+(window.visualViewport?Math.round(window.visualViewport.height):'-')+
-        ' appH:'+Math.round(appRect.height)+' appBot:'+Math.round(appRect.bottom)+
-        ' contentBot:'+Math.round(contentRect.bottom)+
-        ' tabTop:'+Math.round(tabRect.top)+' tabBot:'+Math.round(tabRect.bottom)+
-        ' safeBottom:'+safeBottom+' safeTop:'+safeTop+
-        ' standalone:'+(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
-    }
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', function(){ setTimeout(update, 300); });
-    setInterval(update, 1000);
-  })();
-</script>
 </body>
 </html>
