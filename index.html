@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px)}
   html{scroll-padding-top:env(safe-area-inset-top,0px)}
   body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}
   img{max-width:100%}
@@ -66,6 +66,14 @@
     max-width:560px;
     margin:0 auto;
     position:relative;
+    -webkit-touch-callout:none;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+  .app input:focus,
+  .app textarea:focus{
+    -webkit-user-select:text;
+    user-select:text;
   }
 
   .topbar{
@@ -116,6 +124,7 @@
     flex-direction:column;
     gap:16px;
   }
+  .nav-overlay{pointer-events:none;}
 
   .tabbar{
     flex:0 0 auto;
@@ -349,19 +358,18 @@
     font-family:var(--font-display);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;
     color:var(--text-faint);
   }
-  .table-header .col-handle{width:22px;flex:0 0 auto;}
   .table-header .col-ex{flex:1;}
   .table-header .col-num{width:64px;text-align:center;}
   .table-header .col-spacer{width:26px;}
-  .table-row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);background:var(--bg);}
+  .table-row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);background:var(--bg);touch-action:pan-y;transition:box-shadow .15s ease;-webkit-touch-callout:none;}
+  .table-row input{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
+  .table-row input:focus{-webkit-user-select:text;user-select:text;}
   .table-row:last-of-type{border-bottom:none;}
-  .table-row.dragging{opacity:.55;background:var(--surface-2);border-radius:9px;}
-  .drag-handle{
-    flex:0 0 auto;width:22px;text-align:center;
-    color:var(--text-faint);font-size:1.05rem;line-height:1;
-    cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  .table-row.dragging{
+    opacity:.92;background:var(--surface-2);border-radius:9px;border-bottom-color:transparent;
+    box-shadow:0 8px 20px rgba(0,0,0,.45);outline:1.5px solid var(--accent);
   }
-  .drag-handle:active{cursor:grabbing;color:var(--text-dim);}
+  .table-row.dragging input{pointer-events:none;}
   .table-row input.row-ex{
     flex:1;min-width:0;
     background:var(--surface-2);border:1px solid var(--border);border-radius:9px;
@@ -545,7 +553,8 @@
           {id:uid(), exercise:'Bench press s jednoručkami', weight:'22', reps:'8'},
           {id:uid(), exercise:'Shoulder press s jednoručkami', weight:'16', reps:'10'},
           {id:uid(), exercise:'Kliky', weight:'tělo', reps:'15'}
-        ]
+        ],
+        bonusRows:[]
       },
       {
         id:uid(), typeId:typeChipper.id, name:'AMRAP 30 min', note:'Co nejvíc kol za 30 min',
@@ -559,7 +568,8 @@
           {id:uid(), exercise:'Goblet squat', weight:'24', reps:'12'},
           {id:uid(), exercise:'Shyby', weight:'tělo', reps:'8'},
           {id:uid(), exercise:'Výpady vzad', weight:'16', reps:'10/noha'}
-        ]
+        ],
+        bonusRows:[]
       }
     ];
 
@@ -580,7 +590,10 @@
 
   function normalizeState(d){
     if(d && Array.isArray(d.workouts)){
-      d.workouts.forEach(function(w){ if(!Array.isArray(w.skills)) w.skills = []; });
+      d.workouts.forEach(function(w){
+        if(!Array.isArray(w.skills)) w.skills = [];
+        if(!Array.isArray(w.bonusRows)) w.bonusRows = [];
+      });
     }
     if(d && !Array.isArray(d.history)) d.history = [];
     return d;
@@ -634,13 +647,18 @@
     return false;
   }
 
+  function isNumericWeight(v){
+    return /^\d+([.,]\d+)?$/.test(String(v).trim());
+  }
+
   function exerciseLabel(r){
     var hasW = !isEmptyish(r.weight);
     var hasR = !isEmptyish(r.reps);
     var name = esc(r.exercise);
-    if(hasW && hasR) return name + ' ('+esc(r.weight)+' &times; '+esc(r.reps)+')';
+    var wDisplay = hasW ? (esc(r.weight) + (isNumericWeight(r.weight) ? ' kg' : '')) : '';
+    if(hasW && hasR) return name + ' ('+wDisplay+' &times; '+esc(r.reps)+')';
     if(hasR) return name + ' ('+esc(r.reps)+')';
-    if(hasW) return name + ' ('+esc(r.weight)+')';
+    if(hasW) return name + ' ('+wDisplay+')';
     return name;
   }
 
@@ -654,6 +672,7 @@
     state.workouts.forEach(function(w){
       w.rows.forEach(function(r){ if(r.exercise) set[r.exercise]=1; });
       (w.skills||[]).forEach(function(s){ if(s.name) set[s.name]=1; });
+      (w.bonusRows||[]).forEach(function(r){ if(r.name) set[r.name]=1; });
     });
     var dl = document.getElementById('knownExercises');
     dl.innerHTML = Object.keys(set).sort().map(function(n){ return '<option value="'+esc(n)+'">'; }).join('');
@@ -680,11 +699,64 @@
     b.addEventListener('click', function(){ setActiveTab(b.dataset.tab); });
   });
 
+  // ---------------- animated slide navigation ----------------
+  // direction 'forward' = new screen slides in from the right (going deeper);
+  // 'back' = new screen slides in from the left (going up a level).
+  function navigateWithAnim(direction, mutateAndRender){
+    var rect = elContent.getBoundingClientRect();
+    var oldHtml = elContent.innerHTML;
+    var oldScroll = elContent.scrollTop;
+
+    mutateAndRender();
+
+    var overlay = document.createElement('div');
+    overlay.className = 'content nav-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.top = rect.top + 'px';
+    overlay.style.left = rect.left + 'px';
+    overlay.style.width = rect.width + 'px';
+    overlay.style.height = rect.height + 'px';
+    overlay.style.margin = '0';
+    overlay.style.background = 'var(--bg)';
+    overlay.style.zIndex = '30';
+    overlay.style.overflow = 'hidden';
+    overlay.style.transition = 'transform .24s ease';
+    overlay.innerHTML = oldHtml;
+    document.body.appendChild(overlay);
+    overlay.scrollTop = oldScroll;
+
+    var enterFrom = (direction==='back') ? '-100%' : '100%';
+    var exitTo = (direction==='back') ? '100%' : '-100%';
+
+    elContent.style.transition = 'none';
+    elContent.style.transform = 'translateX('+enterFrom+')';
+    void elContent.offsetWidth; // force reflow
+    elContent.style.transition = 'transform .24s ease';
+
+    requestAnimationFrame(function(){
+      elContent.style.transform = 'translateX(0)';
+      overlay.style.transform = 'translateX('+exitTo+')';
+    });
+
+    var cleaned = false;
+    function cleanup(){
+      if(cleaned) return;
+      cleaned = true;
+      overlay.remove();
+      elContent.style.transition = '';
+      elContent.style.transform = '';
+    }
+    overlay.addEventListener('transitionend', cleanup);
+    setTimeout(cleanup, 320);
+  }
+
   backBtn.addEventListener('click', function(){
     if(activeTab==='library'){
-      if(libView==='table'){ libView='workouts'; libWorkoutId=null; }
-      else if(libView==='workouts'){ libView='types'; libTypeId=null; }
-      render();
+      if(libView==='table'){
+        navigateWithAnim('back', function(){ libView='workouts'; libWorkoutId=null; render(); });
+      } else if(libView==='workouts'){
+        navigateWithAnim('back', function(){ libView='types'; libTypeId=null; render(); });
+      }
     }
   });
 
@@ -736,7 +808,10 @@
     elContent.innerHTML = html;
 
     document.querySelectorAll('[data-type]').forEach(function(c){
-      c.addEventListener('click', function(){ libTypeId=c.dataset.type; libView='workouts'; render(); });
+      c.addEventListener('click', function(){
+        var typeId = c.dataset.type;
+        navigateWithAnim('forward', function(){ libTypeId=typeId; libView='workouts'; render(); });
+      });
     });
     document.getElementById('addTypeBtn').addEventListener('click', openTypeSheet.bind(null,null));
   }
@@ -815,7 +890,10 @@
     elContent.innerHTML = html;
 
     document.querySelectorAll('[data-workout]').forEach(function(c){
-      c.addEventListener('click', function(){ libWorkoutId=c.dataset.workout; libView='table'; render(); });
+      c.addEventListener('click', function(){
+        var workoutId = c.dataset.workout;
+        navigateWithAnim('forward', function(){ libWorkoutId=workoutId; libView='table'; render(); });
+      });
     });
     document.querySelectorAll('[data-star]').forEach(function(b){
       b.addEventListener('click', function(ev){
@@ -849,7 +927,8 @@
       note: w.note || '',
       isBase: false,
       skills: (w.skills||[]).map(function(s){ return {id:uid(), name:s.name, note:s.note||''}; }),
-      rows: w.rows.map(function(r){ return {id:uid(), exercise:r.exercise, weight:r.weight, reps:r.reps}; })
+      rows: w.rows.map(function(r){ return {id:uid(), exercise:r.exercise, weight:r.weight, reps:r.reps}; }),
+      bonusRows: (w.bonusRows||[]).map(function(r){ return {id:uid(), name:r.name, note:r.note||''}; })
     };
     var idx = state.workouts.findIndex(function(x){ return x.id===w.id; });
     state.workouts.splice(idx+1, 0, copy);
@@ -902,7 +981,7 @@
       if(!name) return;
       var note = document.getElementById('wNote').value.trim();
       if(w){ w.name=name; w.note=note; }
-      else { state.workouts.push({id:uid(), typeId:libTypeId, name:name, note:note, isBase:false, skills:[], rows:[]}); }
+      else { state.workouts.push({id:uid(), typeId:libTypeId, name:name, note:note, isBase:false, skills:[], rows:[], bonusRows:[]}); }
       saveState(); closeSheet(); render();
     });
     var delBtn = document.getElementById('wDeleteBtn');
@@ -949,9 +1028,15 @@
         '</div>' +
       '</div>' +
       '<div>' +
-        '<div class="table-header"><span class="col-handle"></span><span class="col-ex">Cvik</span><span class="col-num">Váha (kg)</span><span class="col-num">Opak.</span><span class="col-spacer"></span></div>' +
+        '<div class="table-header"><span class="col-ex">Cvik</span><span class="col-num">Váha (kg)</span><span class="col-num">Opak.</span><span class="col-spacer"></span></div>' +
         '<div id="tableRows"></div>' +
         '<button type="button" class="add-row-btn" id="addRowBtn">+ Přidat cvik</button>' +
+      '</div>' +
+      '<div>' +
+        '<div class="section-label">Bonus</div>' +
+        '<div class="table-header"><span class="col-ex">Cvik</span><span class="col-ex">Poznámka</span><span class="col-spacer"></span></div>' +
+        '<div id="bonusRows"></div>' +
+        '<button type="button" class="add-row-btn" id="addBonusBtn">+ Přidat bonus cvik</button>' +
       '</div>' +
       '<div class="btn-row" style="margin-top:6px;">' +
         '<button type="button" class="btn btn-ghost btn-sm" id="copyWorkoutBtn">Kopírovat trénink</button>' +
@@ -974,52 +1059,79 @@
       });
     });
 
-    // ---- drag-to-reorder for exercise rows ----
+    // ---- drag-to-reorder for exercise rows: long-press anywhere on a row ----
     function enableRowDrag(rowsEl, onReorder){
-      rowsEl.querySelectorAll('[data-handle]').forEach(function(handle){
-        handle.addEventListener('pointerdown', function(ev){
-          ev.preventDefault();
-          var dragEl = handle.closest('.table-row');
-          if(!dragEl) return;
-          var startY = ev.clientY;
-          var rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+      var LONG_PRESS_MS = 380;
+      var MOVE_CANCEL_PX = 10;
+
+      rowsEl.querySelectorAll('.table-row').forEach(function(rowEl){
+        var pressTimer = null, startX = 0, startY = 0, blockedInput = null, dragging = false;
+        var dragEl = null, startDragY = 0, rows = [];
+
+        function onMove(ev){
+          if(dragging){ onDragMove(ev); return; }
+          var dx = ev.clientX - startX, dy = ev.clientY - startY;
+          if(Math.sqrt(dx*dx + dy*dy) > MOVE_CANCEL_PX) clearTimeout(pressTimer);
+        }
+        function onUp(){
+          clearTimeout(pressTimer);
+          if(dragging){ endDrag(); }
+          else if(blockedInput){ blockedInput.focus(); }
+          blockedInput = null;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
+        }
+        function startDrag(ev){
+          dragging = true;
+          dragEl = rowEl;
+          startDragY = ev.clientY;
+          rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
           dragEl.classList.add('dragging');
           dragEl.style.position = 'relative';
           dragEl.style.zIndex = '10';
+          if(navigator.vibrate){ try{ navigator.vibrate(12); }catch(e){} }
+        }
+        function onDragMove(ev){
+          var dy = ev.clientY - startDragY;
+          dragEl.style.transform = 'translateY('+dy+'px)';
+          var dragRect = dragEl.getBoundingClientRect();
+          var dragMid = dragRect.top + dragRect.height/2;
+          rows.forEach(function(r){
+            if(r===dragEl) return;
+            var rr = r.getBoundingClientRect();
+            var rMid = rr.top + rr.height/2;
+            if(dragEl.nextElementSibling===r && dragMid > rMid){
+              rowsEl.insertBefore(r, dragEl);
+              rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+              dragEl.style.transform = 'translateY(0px)';
+              startDragY = ev.clientY;
+            } else if(r.nextElementSibling===dragEl && dragMid < rMid){
+              rowsEl.insertBefore(dragEl, r);
+              rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
+              dragEl.style.transform = 'translateY(0px)';
+              startDragY = ev.clientY;
+            }
+          });
+        }
+        function endDrag(){
+          dragEl.style.transform = '';
+          dragEl.style.position = '';
+          dragEl.style.zIndex = '';
+          dragEl.classList.remove('dragging');
+          var newIds = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row')).map(function(r){ return r.dataset.row; });
+          onReorder(newIds);
+          dragging = false; dragEl = null;
+        }
 
-          function onMove(ev2){
-            var dy = ev2.clientY - startY;
-            dragEl.style.transform = 'translateY('+dy+'px)';
-            var dragRect = dragEl.getBoundingClientRect();
-            var dragMid = dragRect.top + dragRect.height/2;
-            rows.forEach(function(r){
-              if(r===dragEl) return;
-              var rr = r.getBoundingClientRect();
-              var rMid = rr.top + rr.height/2;
-              if(dragEl.nextElementSibling===r && dragMid > rMid){
-                rowsEl.insertBefore(r, dragEl);
-                rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
-                dragEl.style.transform = 'translateY(0px)';
-                startY = ev2.clientY;
-              } else if(r.nextElementSibling===dragEl && dragMid < rMid){
-                rowsEl.insertBefore(dragEl, r);
-                rows = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row'));
-                dragEl.style.transform = 'translateY(0px)';
-                startY = ev2.clientY;
-              }
-            });
-          }
-          function onUp(){
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', onUp);
-            document.removeEventListener('pointercancel', onUp);
-            dragEl.style.transform = '';
-            dragEl.style.position = '';
-            dragEl.style.zIndex = '';
-            dragEl.classList.remove('dragging');
-            var newIds = Array.prototype.slice.call(rowsEl.querySelectorAll('.table-row')).map(function(r){ return r.dataset.row; });
-            onReorder(newIds);
-          }
+        rowEl.addEventListener('pointerdown', function(ev){
+          if(ev.pointerType==='mouse' && ev.button!==0) return;
+          if(ev.target.closest && ev.target.closest('[data-remove-row]')) return;
+          startX = ev.clientX; startY = ev.clientY;
+          blockedInput = (ev.target && ev.target.tagName==='INPUT') ? ev.target : null;
+          if(blockedInput) ev.preventDefault();
+          clearTimeout(pressTimer);
+          pressTimer = setTimeout(function(){ startDrag(ev); }, LONG_PRESS_MS);
           document.addEventListener('pointermove', onMove);
           document.addEventListener('pointerup', onUp);
           document.addEventListener('pointercancel', onUp);
@@ -1031,7 +1143,6 @@
       var rowsEl = document.getElementById('tableRows');
       rowsEl.innerHTML = w.rows.map(function(r){
         return '<div class="table-row" data-row="'+r.id+'">' +
-          '<span class="drag-handle" data-handle="'+r.id+'" aria-label="Přesunout cvik">&#9776;</span>' +
           '<input class="row-ex" type="text" list="knownExercises" placeholder="název cviku" value="'+esc(r.exercise)+'" data-field="exercise">' +
           '<input class="row-num" type="text" inputmode="decimal" placeholder="kg" value="'+esc(r.weight)+'" data-field="weight">' +
           '<input class="row-num" type="text" placeholder="opak." value="'+esc(r.reps)+'" data-field="reps">' +
@@ -1075,7 +1186,7 @@
     function renderSkillRows(){
       var rowsEl = document.getElementById('skillRows');
       rowsEl.innerHTML = w.skills.map(function(s){
-        return '<div class="table-row" data-skill="'+s.id+'">' +
+        return '<div class="table-row" data-row="'+s.id+'" data-skill="'+s.id+'">' +
           '<input class="row-ex" type="text" list="knownExercises" placeholder="např. Muscle-up" value="'+esc(s.name)+'" data-field="name">' +
           '<input class="row-ex" type="text" placeholder="poznámka (nepovinné)" value="'+esc(s.note||'')+'" data-field="note">' +
           '<button type="button" class="icon-btn danger" data-remove-skill="'+s.id+'">&times;</button>' +
@@ -1095,6 +1206,13 @@
           renderSkillRows();
         });
       });
+      enableRowDrag(rowsEl, function(newIds){
+        var byId = {};
+        w.skills.forEach(function(s){ byId[s.id] = s; });
+        var reordered = newIds.map(function(id){ return byId[id]; }).filter(Boolean);
+        if(reordered.length === w.skills.length) w.skills = reordered;
+        saveState();
+      });
     }
     renderSkillRows();
 
@@ -1103,6 +1221,47 @@
       saveState();
       renderSkillRows();
       var last = document.querySelectorAll('#skillRows .row-ex');
+      if(last.length) last[last.length-2].focus();
+    });
+
+    function renderBonusRows(){
+      var rowsEl = document.getElementById('bonusRows');
+      rowsEl.innerHTML = w.bonusRows.map(function(r){
+        return '<div class="table-row" data-row="'+r.id+'">' +
+          '<input class="row-ex" type="text" list="knownExercises" placeholder="název cviku" value="'+esc(r.name)+'" data-field="name">' +
+          '<input class="row-ex" type="text" placeholder="poznámka (nepovinné)" value="'+esc(r.note||'')+'" data-field="note">' +
+          '<button type="button" class="icon-btn danger" data-remove-row="'+r.id+'">&times;</button>' +
+        '</div>';
+      }).join('');
+      rowsEl.querySelectorAll('input[data-field]').forEach(function(inp){
+        inp.addEventListener('input', function(){
+          var rowId = inp.closest('.table-row').dataset.row;
+          var row = w.bonusRows.filter(function(x){return x.id===rowId;})[0];
+          if(row){ row[inp.dataset.field] = inp.value; saveState(); }
+        });
+      });
+      rowsEl.querySelectorAll('[data-remove-row]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          w.bonusRows = w.bonusRows.filter(function(x){ return x.id!==btn.dataset.removeRow; });
+          saveState();
+          renderBonusRows();
+        });
+      });
+      enableRowDrag(rowsEl, function(newIds){
+        var byId = {};
+        w.bonusRows.forEach(function(r){ byId[r.id] = r; });
+        var reordered = newIds.map(function(id){ return byId[id]; }).filter(Boolean);
+        if(reordered.length === w.bonusRows.length) w.bonusRows = reordered;
+        saveState();
+      });
+    }
+    renderBonusRows();
+
+    document.getElementById('addBonusBtn').addEventListener('click', function(){
+      w.bonusRows.push({id:uid(), name:'', note:''});
+      saveState();
+      renderBonusRows();
+      var last = document.querySelectorAll('#bonusRows .row-ex');
       if(last.length) last[last.length-2].focus();
     });
 
